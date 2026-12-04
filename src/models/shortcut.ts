@@ -3,6 +3,8 @@
  * Defines strict TypeScript interfaces for Shortcut, BubbleConfig, and Trigger entities.
  */
 
+import { z } from 'zod';
+
 /**
  * Enumeration of supported shortcut action types.
  * Defines the category of action a shortcut can perform.
@@ -120,15 +122,15 @@ export interface ScheduleTriggerConfig {
  * Configuration for external intent triggers.
  */
 export interface ExternalIntentTriggerConfig {
-  /** The action string to match */
+  /** The intent action to listen for */
   action: string;
-  /** Optional category to filter intents */
+  /** Optional intent category filter */
   category?: string;
   /** Optional data URI pattern to match */
-  data?: string;
-  /** Optional MIME type to match */
+  dataPattern?: string;
+  /** Optional MIME type filter */
   mimeType?: string;
-  /** Optional package name to restrict to */
+  /** Optional package name filter */
   packageName?: string;
 }
 
@@ -136,88 +138,51 @@ export interface ExternalIntentTriggerConfig {
  * Configuration for hardware button triggers.
  */
 export interface HardwareButtonTriggerConfig {
-  /** The hardware button to listen for */
-  button: 'volume_up' | 'volume_down' | 'power' | 'camera' | 'home' | 'back' | 'recent_apps' | 'assist';
-  /** The action type (press, long_press, double_press) */
-  action: 'press' | 'long_press' | 'double_press';
-  /** Optional modifier keys required */
-  modifiers?: ('shift' | 'alt' | 'ctrl' | 'meta')[];
-  /** Minimum duration for long press in ms */
-  minDuration?: number;
-  /** Maximum interval for double press in ms */
-  maxInterval?: number;
+  /** The hardware button or key combination */
+  button: 'volume_up' | 'volume_down' | 'power' | 'camera' | 'headset_hook' | 'media_play_pause' | 'media_next' | 'media_previous';
+  /** Number of presses required */
+  pressCount?: number;
+  /** Maximum time between presses in ms */
+  pressIntervalMs?: number;
+  /** Whether to consume the button event */
+  consumeEvent?: boolean;
 }
 
 /**
  * Configuration for geofence triggers.
  */
 export interface GeofenceTriggerConfig {
-  /** Unique identifier for the geofence region */
-  regionId: string;
-  /** Latitude of the center point */
+  /** Latitude of the geofence center */
   latitude: number;
-  /** Longitude of the center point */
+  /** Longitude of the geofence center */
   longitude: number;
   /** Radius in meters */
   radius: number;
   /** Transition types to trigger on */
-  transitionTypes: ('enter' | 'exit' | 'dwell')[];
-  /** Minimum dwell time in ms for dwell transitions */
+  transitions: ('enter' | 'exit' | 'dwell')[];
+  /** Minimum dwell time in ms for dwell transition */
   dwellDelayMs?: number;
   /** Notification responsiveness in ms */
   notificationResponsivenessMs?: number;
 }
 
 /**
- * Configuration for NFC triggers.
+ * Configuration for NFC tag triggers.
  */
 export interface NFCTriggerConfig {
-  /** The NFC tag technology to match (e.g., 'NfcA', 'NfcB', 'NfcF', 'NfcV', 'IsoDep', 'MifareClassic', 'MifareUltralight') */
-  tagTechnology?: string | string[];
-  /** Optional NDEF record type to match (TNF + type) */
-  ndefRecordType?: string;
-  /** Optional payload pattern to match (base64 encoded) */
-  payloadPattern?: string;
-  /** Whether to require exact match or partial */
-  exactMatch?: boolean;
+  /** NFC tag technology filter (e.g., 'android.nfc.tech.Ndef') */
+  techList?: string[];
+  /** NDEF record type filter */
+  recordType?: string;
+  /** Tag ID pattern to match (hex string) */
+  tagIdPattern?: string;
+  /** Whether to handle tag in foreground only */
+  foregroundOnly?: boolean;
 }
 
 /**
- * Represents a shortcut entity with all its properties.
- */
-export interface Shortcut {
-  /** Unique identifier for the shortcut */
-  id: string;
-  /** Human-readable name */
-  name: string;
-  /** Optional description */
-  description?: string;
-  /** The action type this shortcut performs */
-  action: ShortcutAction;
-  /** Configuration specific to the action type */
-  actionConfig: ShortcutActionConfig;
-  /** Optional icon identifier or URI */
-  icon?: string;
-  /** Optional color for the shortcut (hex) */
-  color?: string;
-  /** Whether the shortcut is enabled */
-  enabled: boolean;
-  /** Order index for display */
-  order: number;
-  /** Optional trigger configuration */
-  trigger?: Trigger;
-  /** Creation timestamp (ISO 8601) */
-  createdAt: string;
-  /** Last modified timestamp (ISO 8601) */
-  updatedAt: string;
-  /** Optional tags for categorization */
-  tags?: string[];
-  /** Optional metadata */
-  metadata?: Record<string, unknown>;
-}
-
-/**
- * Union type for action-specific configuration.
+ * Configuration for shortcut action parameters.
+ * Varies based on the ShortcutAction type.
  */
 export type ShortcutActionConfig =
   | AppShortcutConfig
@@ -232,13 +197,13 @@ export type ShortcutActionConfig =
  * Configuration for APP_SHORTCUT action.
  */
 export interface AppShortcutConfig {
-  /** Package name (Android) or bundle identifier (iOS) */
+  /** Platform-specific package name (Android) or bundle identifier (iOS) */
   packageName: string;
   /** Optional activity/class name to launch */
   className?: string;
   /** Optional deep link URI */
   deepLink?: string;
-  /** Optional extra parameters */
+  /** Optional intent extras */
   extras?: Record<string, string | number | boolean>;
 }
 
@@ -248,10 +213,12 @@ export interface AppShortcutConfig {
 export interface UrlConfig {
   /** The URL to open */
   url: string;
-  /** Optional browser package to use */
-  browserPackage?: string;
-  /** Whether to open in external browser */
-  external?: boolean;
+  /** Optional target application package name */
+  targetPackage?: string;
+  /** Whether to open in external browser vs in-app */
+  openInExternalBrowser?: boolean;
+  /** Optional headers for the request */
+  headers?: Record<string, string>;
 }
 
 /**
@@ -259,23 +226,25 @@ export interface UrlConfig {
  */
 export interface SystemActionConfig {
   /** The system action to perform */
-  action: 'toggle_wifi' | 'toggle_bluetooth' | 'toggle_flashlight' | 'toggle_airplane_mode' | 'open_settings' | 'open_wifi_settings' | 'open_bluetooth_settings' | 'open_location_settings' | 'take_screenshot' | 'lock_screen' | 'power_dialog' | 'volume_up' | 'volume_down' | 'media_play_pause' | 'media_next' | 'media_previous';
+  action: 'toggle_wifi' | 'toggle_bluetooth' | 'toggle_flashlight' | 'open_settings' | 'open_quick_settings' | 'take_screenshot' | 'lock_screen' | 'volume_up' | 'volume_down' | 'media_play_pause' | 'media_next' | 'media_previous' | 'vibrate' | 'speak_text';
   /** Optional parameters for the action */
   params?: Record<string, string | number | boolean>;
+  /** Text to speak for speak_text action */
+  textToSpeak?: string;
 }
 
 /**
  * Configuration for CUSTOM action.
  */
 export interface CustomConfig {
-  /** JavaScript code to execute */
+  /** JavaScript function name or script content */
   script: string;
-  /** Optional function name to call */
-  functionName?: string;
-  /** Optional parameters to pass */
+  /** Optional parameters passed to the script */
   params?: Record<string, unknown>;
-  /** Whether to run in background */
-  background?: boolean;
+  /** Whether the script runs in a sandboxed environment */
+  sandboxed?: boolean;
+  /** Timeout in milliseconds */
+  timeoutMs?: number;
 }
 
 /**
@@ -284,17 +253,17 @@ export interface CustomConfig {
 export interface IntentConfig {
   /** Intent action */
   action: string;
-  /** Optional category */
+  /** Intent category */
   category?: string;
-  /** Optional data URI */
+  /** Data URI */
   data?: string;
-  /** Optional MIME type */
+  /** MIME type */
   mimeType?: string;
-  /** Optional package name */
+  /** Target package name */
   packageName?: string;
-  /** Optional class name */
+  /** Target class name */
   className?: string;
-  /** Optional extras */
+  /** Intent extras */
   extras?: Record<string, string | number | boolean | string[] | number[]>;
   /** Intent flags */
   flags?: number;
@@ -308,159 +277,235 @@ export interface CopyToClipboardConfig {
   text: string;
   /** Optional label for the clipboard entry */
   label?: string;
+  /** Whether to show confirmation toast */
+  showConfirmation?: boolean;
 }
 
 /**
  * Configuration for EXTERNAL_SHORTCUT action.
  */
 export interface ExternalShortcutConfig {
-  /** The shortcut identifier in the external app */
+  /** The shortcut identifier */
   shortcutId: string;
-  /** The external app package/bundle identifier */
-  appIdentifier: string;
-  /** Optional parameters */
+  /** The app/package that owns the shortcut */
+  sourcePackage: string;
+  /** Optional parameters to pass */
   params?: Record<string, unknown>;
+}
+
+/**
+ * Represents a shortcut in the floating bubble system.
+ */
+export interface Shortcut {
+  /** Unique identifier for the shortcut */
+  id: string;
+  /** Human-readable name */
+  name: string;
+  /** Optional description */
+  description?: string;
+  /** Icon identifier (system icon name, emoji, or base64 encoded image) */
+  icon: string;
+  /** The action type this shortcut performs */
+  action: ShortcutAction;
+  /** Action-specific configuration */
+  actionConfig: ShortcutActionConfig;
+  /** Optional category for organization (NEW) */
+  category?: string;
+  /** Optional tags for filtering and grouping (NEW) */
+  tags?: string[];
+  /** Whether the shortcut is enabled */
+  enabled: boolean;
+  /** Display order in the bubble menu */
+  order: number;
+  /** Optional triggers for automatic activation */
+  triggers?: Trigger[];
+  /** Creation timestamp (ISO 8601) */
+  createdAt: string;
+  /** Last modified timestamp (ISO 8601) */
+  updatedAt: string;
+  /** Optional color theme override */
+  color?: string;
+  /** Whether this is a system/default shortcut */
+  isSystem?: boolean;
+  /** Optional metadata for extensibility */
+  metadata?: Record<string, unknown>;
 }
 
 /**
  * Configuration for the floating bubble appearance and behavior.
  */
 export interface BubbleConfig {
-  /** Position of the bubble on screen */
-  position: {
-    /** X coordinate (0-1 relative to screen width, or absolute pixels) */
-    x: number;
-    /** Y coordinate (0-1 relative to screen height, or absolute pixels) */
-    y: number;
-    /** Whether coordinates are relative (percentage) or absolute */
-    relative: boolean;
-  };
-  /** Size of the bubble in pixels */
+  /** Bubble size in dp */
   size: number;
-  /** Opacity of the bubble (0-1) */
-  opacity: number;
-  /** Background color of the bubble (hex) */
+  /** Bubble position on screen */
+  position: { x: number; y: number };
+  /** Bubble color (hex) */
   color: string;
-  /** Border color of the bubble (hex) */
-  borderColor: string;
-  /** Border width in pixels */
-  borderWidth: number;
-  /** Border radius in pixels (for rounded corners) */
-  borderRadius: number;
-  /** Animation configuration */
-  animation: {
-    /** Enable entrance animation */
-    entrance: boolean;
-    /** Enable exit animation */
-    exit: boolean;
-    /** Animation duration in ms */
-    duration: number;
-    /** Animation easing function */
-    easing: 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out' | 'spring';
-    /** Spring config if using spring easing */
-    springConfig?: {
-      damping: number;
-      stiffness: number;
-      mass: number;
-    };
-  };
-  /** Shadow configuration */
-  shadow?: {
-    /** Shadow color */
-    color: string;
-    /** Shadow offset */
-    offset: { width: number; height: number };
-    /** Shadow opacity (0-1) */
-    opacity: number;
-    /** Shadow radius */
-    radius: number;
-  };
-  /** Whether the bubble is draggable */
+  /** Bubble opacity (0-1) */
+  opacity: number;
+  /** Whether the bubble is visible */
+  visible: boolean;
+  /** Whether the bubble can be dragged */
   draggable: boolean;
-  /** Whether the bubble shows on top of all apps (requires overlay permission) */
-  overlay: boolean;
-  /** Minimum distance from screen edges in pixels */
-  edgeInset: number;
-  /** Haptic feedback on interaction */
-  hapticFeedback: boolean;
-  /** Sound effect on interaction (optional URI) */
-  soundEffect?: string;
+  /** Whether to show shortcut labels */
+  showLabels: boolean;
+  /** Animation duration in ms */
+  animationDuration: number;
+  /** Maximum number of shortcuts to show in menu */
+  maxShortcuts: number;
+  /** Menu layout style */
+  menuLayout: 'radial' | 'linear' | 'grid';
+  /** Haptic feedback intensity */
+  hapticFeedback: 'light' | 'medium' | 'heavy' | 'none';
+  /** Whether to auto-hide bubble on shortcut activation */
+  autoHideOnAction: boolean;
+  /** Auto-hide delay in ms */
+  autoHideDelayMs: number;
+  /** Edge magnetism enabled */
+  edgeMagnetism: boolean;
+  /** Magnetism threshold in dp */
+  magnetismThreshold: number;
 }
 
 /**
- * Registry containing all shortcuts and metadata.
+ * Default bubble configuration.
  */
-export interface ShortcutRegistry {
-  /** Array of all registered shortcuts */
-  shortcuts: Shortcut[];
-  /** Schema version for migration */
-  version: number;
-  /** Last modified timestamp (ISO 8601) */
-  lastModified: string;
-  /** Optional user ID for multi-user support */
-  userId?: string;
-  /** Optional device ID */
-  deviceId?: string;
-  /** Checksum for integrity verification */
-  checksum?: string;
-}
+export const DEFAULT_BUBBLE_CONFIG: BubbleConfig = {
+  size: 56,
+  position: { x: 0, y: 0 },
+  color: '#6200EE',
+  opacity: 0.9,
+  visible: true,
+  draggable: true,
+  showLabels: true,
+  animationDuration: 200,
+  maxShortcuts: 8,
+  menuLayout: 'radial',
+  hapticFeedback: 'medium',
+  autoHideOnAction: true,
+  autoHideDelayMs: 500,
+  edgeMagnetism: true,
+  magnetismThreshold: 50,
+};
 
 /**
- * Type guard to check if a value is a valid Trigger.
+ * Zod schema for Category validation.
+ * Category must be a non-empty string, max 50 characters, alphanumeric with spaces, hyphens, underscores.
  */
-export function isTrigger(value: unknown): value is Trigger {
-  if (!value || typeof value !== 'object') return false;
-  const trigger = value as Record<string, unknown>;
-  return (
-    typeof trigger.type === 'string' &&
-    Object.values(TriggerType).includes(trigger.type as TriggerType) &&
-    trigger.config !== undefined &&
-    typeof trigger.config === 'object'
-  );
-}
+export const CategorySchema = z
+  .string()
+  .min(1, 'Category cannot be empty')
+  .max(50, 'Category must be 50 characters or less')
+  .regex(/^[\w\s\-]+$/, 'Category can only contain letters, numbers, spaces, hyphens, and underscores');
 
 /**
- * Type guard to check if a value is a valid BubbleConfig.
+ * Zod schema for Tag validation.
+ * Tag must be a non-empty string, max 30 characters, alphanumeric with hyphens, underscores.
  */
-export function isBubbleConfig(value: unknown): value is BubbleConfig {
-  if (!value || typeof value !== 'object') return false;
-  const config = value as Record<string, unknown>;
-  return (
-    typeof config.position === 'object' &&
-    config.position !== null &&
-    typeof (config.position as Record<string, unknown>).x === 'number' &&
-    typeof (config.position as Record<string, unknown>).y === 'number' &&
-    typeof (config.position as Record<string, unknown>).relative === 'boolean' &&
-    typeof config.size === 'number' &&
-    typeof config.opacity === 'number' &&
-    typeof config.color === 'string' &&
-    typeof config.borderColor === 'string' &&
-    typeof config.borderWidth === 'number' &&
-    typeof config.borderRadius === 'number' &&
-    typeof config.animation === 'object' &&
-    config.animation !== null &&
-    typeof (config.animation as Record<string, unknown>).entrance === 'boolean' &&
-    typeof (config.animation as Record<string, unknown>).exit === 'boolean' &&
-    typeof (config.animation as Record<string, unknown>).duration === 'number' &&
-    typeof (config.animation as Record<string, unknown>).easing === 'string' &&
-    typeof config.draggable === 'boolean' &&
-    typeof config.overlay === 'boolean' &&
-    typeof config.edgeInset === 'number' &&
-    typeof config.hapticFeedback === 'boolean'
-  );
-}
+export const TagSchema = z
+  .string()
+  .min(1, 'Tag cannot be empty')
+  .max(30, 'Tag must be 30 characters or less')
+  .regex(/^[\w\-]+$/, 'Tag can only contain letters, numbers, hyphens, and underscores');
 
 /**
- * Type guard to check if a value is a valid Shortcut.
+ * Zod schema for array of tags.
+ * Maximum 10 tags, each validated by TagSchema.
  */
-export function isShortcut(value: unknown): value is Shortcut {
-  if (!value || typeof value !== 'object') return false;
-  const shortcut = value as Record<string, unknown>;
-  return (
-    typeof shortcut.id === 'string' &&
-    typeof shortcut.name === 'string' &&
-    typeof shortcut.action === 'string' &&
-    Object.values(ShortcutAction).includes(shortcut.action as ShortcutAction) &&
-    shortcut.actionConfig !== undefined &&
-    typeof shortcut.actionConfig === 'object' &&
-    typeof shortcut.enabled ===
+export const TagsArraySchema = z
+  .array(TagSchema)
+  .max(10, 'Maximum 10 tags allowed')
+  .optional();
+
+/**
+ * Zod schema for ShortcutAction enum.
+ */
+export const ShortcutActionSchema = z.nativeEnum(ShortcutAction);
+
+/**
+ * Zod schema for TriggerType enum.
+ */
+export const TriggerTypeSchema = z.nativeEnum(TriggerType);
+
+/**
+ * Zod schema for GestureTriggerConfig.
+ */
+export const GestureTriggerConfigSchema = z.object({
+  gesture: z.enum(['long_press', 'double_tap', 'swipe_up', 'swipe_down', 'swipe_left', 'swipe_right', 'force_touch']),
+  minDuration: z.number().int().positive().optional(),
+  maxDuration: z.number().int().positive().optional(),
+  tapCount: z.number().int().positive().optional(),
+  swipeThreshold: z.number().int().positive().optional(),
+});
+
+/**
+ * Zod schema for SystemEventTriggerConfig.
+ */
+export const SystemEventTriggerConfigSchema = z.object({
+  event: z.enum(['boot_completed', 'network_changed', 'battery_low', 'battery_charging', 'screen_on', 'screen_off', 'app_foreground', 'app_background']),
+  filter: z.record(z.string()).optional(),
+});
+
+/**
+ * Zod schema for ScheduleTriggerConfig.
+ */
+export const ScheduleTriggerConfigSchema = z.object({
+  cronExpression: z.string().optional(),
+  timestamp: z.string().datetime().optional(),
+  intervalMs: z.number().int().positive().optional(),
+  timezone: z.string().optional(),
+  repeating: z.boolean().optional(),
+  daysOfWeek: z.array(z.number().int().min(0).max(6)).optional(),
+  startDate: z.string().datetime().optional(),
+  endDate: z.string().datetime().optional(),
+});
+
+/**
+ * Zod schema for ExternalIntentTriggerConfig.
+ */
+export const ExternalIntentTriggerConfigSchema = z.object({
+  action: z.string().min(1),
+  category: z.string().optional(),
+  dataPattern: z.string().optional(),
+  mimeType: z.string().optional(),
+  packageName: z.string().optional(),
+});
+
+/**
+ * Zod schema for HardwareButtonTriggerConfig.
+ */
+export const HardwareButtonTriggerConfigSchema = z.object({
+  button: z.enum(['volume_up', 'volume_down', 'power', 'camera', 'headset_hook', 'media_play_pause', 'media_next', 'media_previous']),
+  pressCount: z.number().int().positive().optional(),
+  pressIntervalMs: z.number().int().positive().optional(),
+  consumeEvent: z.boolean().optional(),
+});
+
+/**
+ * Zod schema for GeofenceTriggerConfig.
+ */
+export const GeofenceTriggerConfigSchema = z.object({
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+  radius: z.number().int().positive(),
+  transitions: z.array(z.enum(['enter', 'exit', 'dwell'])).min(1),
+  dwellDelayMs: z.number().int().positive().optional(),
+  notificationResponsivenessMs: z.number().int().positive().optional(),
+});
+
+/**
+ * Zod schema for NFCTriggerConfig.
+ */
+export const NFCTriggerConfigSchema = z.object({
+  techList: z.array(z.string()).optional(),
+  recordType: z.string().optional(),
+  tagIdPattern: z.string().optional(),
+  foregroundOnly: z.boolean().optional(),
+});
+
+/**
+ * Zod schema for TriggerConfig union.
+ */
+export const TriggerConfigSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal(TriggerType.GESTURE), config: GestureTriggerConfigSchema }),
+  z.object({ type: z

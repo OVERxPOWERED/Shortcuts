@@ -57,8 +57,12 @@ class ShortcutsService {
     return `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
   }
 
+  private sortByOrder(shortcuts: Shortcut[]): Shortcut[] {
+    return [...shortcuts].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  }
+
   public getAll(): Shortcut[] {
-    return this.cache ? [...this.cache] : [];
+    return this.cache ? this.sortByOrder(this.cache) : [];
   }
 
   public getById(id: string): Shortcut | undefined {
@@ -119,6 +123,62 @@ class ShortcutsService {
     this.cache = [...shortcuts];
     this.saveToStorage();
     return this.getAll();
+  }
+
+  public getShortcutsByCategory(category: string): Shortcut[] {
+    if (!this.cache) return [];
+    const filtered = this.cache.filter(shortcut => shortcut.category === category);
+    return this.sortByOrder(filtered);
+  }
+
+  public getShortcutsByTag(tag: string): Shortcut[] {
+    if (!this.cache) return [];
+    const filtered = this.cache.filter(shortcut => 
+      Array.isArray(shortcut.tags) && shortcut.tags.includes(tag)
+    );
+    return this.sortByOrder(filtered);
+  }
+
+  public getAllCategories(): string[] {
+    if (!this.cache) return [];
+    const categories = new Set<string>();
+    this.cache.forEach(shortcut => {
+      if (shortcut.category) {
+        categories.add(shortcut.category);
+      }
+    });
+    return Array.from(categories).sort();
+  }
+
+  public getAllTags(): string[] {
+    if (!this.cache) return [];
+    const tags = new Set<string>();
+    this.cache.forEach(shortcut => {
+      if (Array.isArray(shortcut.tags)) {
+        shortcut.tags.forEach(tag => tags.add(tag));
+      }
+    });
+    return Array.from(tags).sort();
+  }
+
+  public getShortcutsGroupedByCategory(): Record<string, Shortcut[]> {
+    if (!this.cache) return {};
+    
+    const grouped: Record<string, Shortcut[]> = {};
+    
+    this.cache.forEach(shortcut => {
+      const category = shortcut.category || 'Uncategorized';
+      if (!grouped[category]) {
+        grouped[category] = [];
+      }
+      grouped[category].push(shortcut);
+    });
+
+    Object.keys(grouped).forEach(category => {
+      grouped[category] = this.sortByOrder(grouped[category]);
+    });
+
+    return grouped;
   }
 }
 

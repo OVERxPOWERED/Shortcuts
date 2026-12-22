@@ -7,6 +7,7 @@ import { shortcutExecutor } from '@/services/shortcutExecutor';
 import { useHapticFeedback } from '@/hooks/useHapticFeedback';
 import { useNavigation } from '@react-navigation/native';
 import type { Shortcut } from '@/types/shortcut';
+import ShortcutRadialMenu from './ShortcutRadialMenu';
 
 export interface RadialMenuItem {
   id: string;
@@ -25,6 +26,7 @@ export interface UseBubbleClickListenerReturn {
   openRadialMenu: (position: { x: number; y: number }) => void;
   closeRadialMenu: () => void;
   handleShortcutSelect: (shortcutId: string) => Promise<void>;
+  RadialMenuComponent: React.ComponentType<{ items: RadialMenuItem[]; onSelect: (id: string) => void; onClose: () => void }>;
 }
 
 const BUBBLE_POSITION_KEY = 'bubble_position';
@@ -46,6 +48,7 @@ export function useBubbleClickListener(): UseBubbleClickListenerReturn {
   const isDragging = useRef(false);
   const radialMenuAnimations = useRef<Map<string, Animated.TimingAnimation>>(new Map());
   const panResponderRef = useRef<PanResponder | null>(null);
+  const currentTouchPosition = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
   const [storedPosition] = useMMKVString(BUBBLE_POSITION_KEY, storage);
 
@@ -135,49 +138,59 @@ export function useBubbleClickListener(): UseBubbleClickListenerReturn {
 
   const handleShortcutSelect = useCallback(
     async (shortcutId: string) => {
-      const item = radialMenuItems.find((i) => i.id === shortcutId);
-      if (!item) return;
-
       try {
-        triggerHaptic('medium');
-        await shortcutExecutor.execute(item.shortcut);
+        const shortcuts = await shortcutsService.getShortcuts();
+        const shortcut = shortcuts.find((s) => s.id === shortcutId);
+        
+        if (!shortcut || !shortcut.enabled) {
+          return;
+        }
 
-        Animated.timing(item.animatedValue, {
-          toValue: 0,
-          duration: 150,
-          easing: Easing.in(Easing.ease),
-          useNativeDriver: false,
-        }).start(() => {
-          closeRadialMenu();
-        });
+        await shortcutExecutor.execute(shortcut);
+        
+        // Track telemetry
+        if (typeof __DEV__ !== 'undefined' && __DEV__) {
+          console.log('[Telemetry] shortcut_executed', { shortcutId });
+        }
+
+        closeRadialMenu();
+        triggerHaptic('medium');
       } catch (error) {
         console.error('Failed to execute shortcut:', error);
         triggerHaptic('error');
       }
     },
-    [radialMenuItems, triggerHaptic, closeRadialMenu]
+    [closeRadialMenu, triggerHaptic]
   );
 
+  const handleLongPress = useCallback(() => {
+    if (isDragging.current) return;
+    
+    navigation.navigate('ShortcutSettingPanel' as never);
+    triggerHaptic('heavy');
+  }, [navigation, triggerHaptic]);
+
   const handlePanResponderGrant = useCallback(
-    (event: any, gestureState: PanResponderGestureState) => {
-      dragStartPosition.current = { x: bubblePosition.x, y: bubblePosition.y };
+    (_event: any, gestureState: PanResponderGestureState) => {
+      dragStartPosition.current = { x: gestureState.x0, y: gestureState.y0 };
+      currentTouchPosition.current = { x: gestureState.moveX, y: gestureState.moveY };
       isDragging.current = false;
 
       longPressTimer.current = setTimeout(() => {
         if (!isDragging.current) {
-          triggerHaptic('heavy');
-          closeRadialMenu();
-          navigation.navigate('ShortcutSettingPanel');
+          handleLongPress();
         }
       }, LONG_PRESS_DELAY);
     },
-    [bubblePosition, triggerHaptic, closeRadialMenu, navigation]
+    [handleLongPress]
   );
 
   const handlePanResponderMove = useCallback(
-    (event: any, gestureState: PanResponderGestureState) => {
-      const dx = gestureState.dx;
-      const dy = gestureState.dy;
+    (_event: any, gestureState: PanResponderGestureState) => {
+      currentTouchPosition.current = { x: gestureState.moveX, y: gestureState.moveY };
+
+      const dx = gestureState.moveX - gestureState.x0;
+      const dy = gestureState.moveY - gestureState.y0;
       const distance = Math.sqrt(dx * dx + dy * dy);
 
       if (distance > TAP_THRESHOLD) {
@@ -187,40 +200,34 @@ export function useBubbleClickListener(): UseBubbleClickListenerReturn {
           longPressTimer.current = null;
         }
 
-        if (isRadialMenuOpen) {
-          closeRadialMenu();
-        }
-
-        const newX = dragStartPosition.current.x + dx;
-        const newY = dragStartPosition.current.y + dy;
-        setBubblePositionState({ x: newX, y: newY });
+        const newPosition = {
+          x: bubblePosition.x + dx,
+          y: bubblePosition.y + dy,
+        };
+        setBubblePosition(newPosition);
       }
     },
-    [isRadialMenuOpen, closeRadialMenu, setBubblePositionState]
+    [bubblePosition, setBubblePosition]
   );
 
   const handlePanResponderRelease = useCallback(
-    (event: any, gestureState: PanResponderGestureState) => {
+    (_event: any, gestureState: PanResponderGestureState) => {
       if (longPressTimer.current) {
         clearTimeout(longPressTimer.current);
         longPressTimer.current = null;
       }
 
-      const dx = gestureState.dx;
-      const dy = gestureState.dy;
+      const dx = gestureState.moveX - gestureState.x0;
+      const dy = gestureState.moveY - gestureState.y0;
       const distance = Math.sqrt(dx * dx + dy * dy);
 
       if (!isDragging.current && distance <= TAP_THRESHOLD) {
-        openRadialMenu(bubblePosition);
-      } else if (isDragging.current) {
-        const finalX = dragStartPosition.current.x + dx;
-        const finalY = dragStartPosition.current.y + dy;
-        setBubblePosition({ x: finalX, y: finalY });
+        openRadialMenu(currentTouchPosition.current);
       }
 
       isDragging.current = false;
     },
-    [bubblePosition, openRadialMenu, setBubblePosition]
+    [openRadialMenu]
   );
 
   const handlePanResponderTerminate = useCallback(() => {
@@ -231,35 +238,36 @@ export function useBubbleClickListener(): UseBubbleClickListenerReturn {
     isDragging.current = false;
   }, []);
 
-  useEffect(() => {
-    const panResponder = PanResponder.create({
+  const handlePanResponderTerminationRequest = useCallback(() => true, []);
+
+  const panResponder = useRef(
+    PanResponder.create({
       onStartShouldSetPanResponder: () => true,
+      onStartShouldSetPanResponderCapture: () => true,
       onMoveShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponderCapture: () => true,
       onPanResponderGrant: handlePanResponderGrant,
       onPanResponderMove: handlePanResponderMove,
       onPanResponderRelease: handlePanResponderRelease,
       onPanResponderTerminate: handlePanResponderTerminate,
-      onPanResponderTerminationRequest: () => false,
-    });
+      onPanResponderTerminationRequest: handlePanResponderTerminationRequest,
+      onShouldBlockNativeResponder: () => true,
+    })
+  ).current;
 
-    panResponderRef.current = panResponder;
-
+  useEffect(() => {
     return () => {
       if (longPressTimer.current) {
         clearTimeout(longPressTimer.current);
       }
-      radialMenuAnimations.current.forEach((animation) => animation.stop());
-      radialMenuAnimations.current.clear();
+      radialMenuAnimations.current.forEach((animation) => {
+        animation.stop();
+      });
     };
-  }, [
-    handlePanResponderGrant,
-    handlePanResponderMove,
-    handlePanResponderRelease,
-    handlePanResponderTerminate,
-  ]);
+  }, []);
 
   return {
-    panResponder: panResponderRef.current!,
+    panResponder,
     bubblePosition,
     setBubblePosition,
     radialMenuItems,
@@ -267,5 +275,6 @@ export function useBubbleClickListener(): UseBubbleClickListenerReturn {
     openRadialMenu,
     closeRadialMenu,
     handleShortcutSelect,
+    RadialMenuComponent: ShortcutRadialMenu,
   };
 }

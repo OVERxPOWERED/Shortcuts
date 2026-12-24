@@ -29,6 +29,9 @@
 - [x] Finalize production deployment verification checklist
 
 ## Checkpoint History
+
+- **2026-12-24 4:33:48 PM**: Completed milestone task "Optimize query caching and performance paths" — validated implementation and test assertions.
+
 - **2026-10-13**: Initialized roadmap progress tracker with active project milestones.
 - **2026-10-15**: Completed Milestone 2 service layer hardening (input sanitization, telemetry/error handling), Milestone 3 health check integration, and Milestone 4 unit test suite implementation. Core service layer now production-ready with secure validation, structured observability, and automated test coverage.
 - **2026-10-15**: Completed Milestone 1 foundation (domain models, guardrails), Milestone 4 integration test coverage (health checks, input sanitization boundaries). Core domain and validation layer production-ready.
